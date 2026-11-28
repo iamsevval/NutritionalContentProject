@@ -1,7 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'dart:convert';
-import 'package:http/http.dart' as http;
 import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import 'quiz_screen.dart';
@@ -36,19 +33,11 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final endpoint = isLogin ? "login/" : "register/";
-      final response = await http.post(
-        Uri.parse("${ApiService.serverUrl}$endpoint"),
-        headers: {"Content-Type": "application/json"},
-        body: jsonEncode({"username": username, "password": password}),
-      );
+      final result = isLogin
+          ? await ApiService.login(username, password)
+          : await ApiService.register(username, password);
 
-      final result = jsonDecode(response.body);
-
-      if (response.statusCode == 200 && result['durum'] == 'basarili') {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setInt('user_id', result['user_id']);
-        
+      if (result['durum'] == 'basarili') {
         if (!mounted) return;
 
         if (isLogin) {
@@ -62,7 +51,7 @@ class _LoginScreenState extends State<LoginScreen> {
         _showError(result['mesaj'] ?? "Hata oluştu.");
       }
     } catch (e) {
-      _showError("Bağlantı hatası: $e");
+      _showError(e.toString());
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }

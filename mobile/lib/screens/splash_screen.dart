@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import 'login_screen.dart';
 import 'main_navigation.dart';
@@ -20,12 +20,12 @@ class _SplashScreenState extends State<SplashScreen> {
 
   Future<void> _checkLoginStatus() async {
     await Future.delayed(const Duration(seconds: 2));
-    final prefs = await SharedPreferences.getInstance();
-    final userId = prefs.getInt('user_id');
+    final token = await ApiService.getToken();
+    final userId = await ApiService.getUserId();
 
     if (!mounted) return;
 
-    if (userId != null) {
+    if (token != null && token.isNotEmpty && userId != null) {
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (context) => const MainNavigation()),

@@ -1,49 +1,69 @@
-from rest_framework.views import APIView
-from rest_framework.response import Response
-from rest_framework.parsers import MultiPartParser, FormParser
+import os
+import json
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
+from rest_framework.authtoken.models import Token
+from rest_framework.parsers import MultiPartParser, FormParser
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
 from .models import UserProfile, ScanHistory
 from .services.analysis_service import analyze_image, analyze_barcode
-import json
+
 
 class RegisterAPI(APIView):
+    permission_classes = [AllowAny]
+
     def post(self, request):
         try:
-            username = request.data.get('username')
-            password = request.data.get('password')
+            username = (request.data.get('username') or '').strip()
+            password = request.data.get('password') or ''
             allergies = request.data.get('allergies', '')
             diseases = request.data.get('diseases', '')
-            
+
             if not username or not password:
                 return Response({'durum': 'hata', 'mesaj': 'Kullanıcı adı ve şifre zorunlu!'}, status=400)
-                
+
             if len(password) < 4:
                 return Response({'durum': 'hata', 'mesaj': 'Şifre çok kısa. Lütfen daha uzun bir şifre girin.'}, status=400)
-                
+
             if User.objects.filter(username=username).exists():
                 return Response({'durum': 'hata', 'mesaj': 'Bu kullanıcı adı zaten alınmış.'}, status=400)
-                
+
             user = User.objects.create_user(username=username, password=password)
             UserProfile.objects.create(user=user, allergies=allergies, diseases=diseases)
-            
-            return Response({'durum': 'basarili', 'user_id': user.id})
+            token, _ = Token.objects.get_or_create(user=user)
+
+            return Response({
+                'durum': 'basarili',
+                'token': token.key,
+                'user_id': user.id,
+                'username': user.username,
+                'allergies': allergies,
+                'diseases': diseases,
+            }, status=201)
         except Exception as e:
             return Response({'durum': 'hata', 'mesaj': f'Kayıt olurken hata oluştu: {str(e)}'}, status=500)
 
+
 class LoginAPI(APIView):
+    permission_classes = [AllowAny]
+
     def post(self, request):
         try:
             username = request.data.get('username')
             password = request.data.get('password')
             user = authenticate(username=username, password=password)
-            
+
             if user is not None:
                 profile = UserProfile.objects.filter(user=user).first()
                 allergies = profile.allergies if profile else ""
                 diseases = profile.diseases if profile else ""
+                token, _ = Token.objects.get_or_create(user=user)
                 return Response({
-                    'durum': 'basarili', 
+                    'durum': 'basarili',
+                    'token': token.key,
                     'user_id': user.id,
                     'username': user.username,
                     'allergies': allergies,
@@ -54,31 +74,56 @@ class LoginAPI(APIView):
         except Exception as e:
             return Response({'durum': 'hata', 'mesaj': f'Giriş yaparken hata: {str(e)}'}, status=500)
 
+
+class LogoutAPI(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        Token.objects.filter(user=request.user).delete()
+        return Response({'durum': 'basarili', 'mesaj': 'Çıkış yapıldı.'})
+
+
 class ProfileAPI(APIView):
-    def get(self, request, user_id):
-        try:
-            profile = UserProfile.objects.get(user_id=user_id)
-            return Response({
-                'durum': 'basarili', 
-                'allergies': profile.allergies,
-                'diseases': profile.diseases
-            })
-        except:
-            return Response({'durum': 'hata', 'mesaj': 'Kullanıcı bulunamadı.'}, status=404)
-            
-    def post(self, request, user_id):
-        try:
-            profile, created = UserProfile.objects.get_or_create(user_id=user_id)
-            profile.allergies = request.data.get('allergies', profile.allergies)
-            profile.diseases = request.data.get('diseases', profile.diseases)
-            profile.save()
-            return Response({'durum': 'basarili', 'mesaj': 'Profil güncellendi.'})
-        except:
-            return Response({'durum': 'hata', 'mesaj': 'Kullanıcı bulunamadı.'}, status=404)
+    permission_classes = [IsAuthenticated]
+
+    def _authorize_target(self, request, user_id):
+        if user_id is not None and user_id != request.user.id:
+            return Response({'durum': 'hata', 'mesaj': 'Bu profile erişim yetkiniz yok.'}, status=403)
+        return None
+
+    def get(self, request, user_id=None):
+        denied = self._authorize_target(request, user_id)
+        if denied:
+            return denied
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        return Response({
+            'durum': 'basarili',
+            'user_id': request.user.id,
+            'username': request.user.username,
+            'allergies': profile.allergies or "",
+            'diseases': profile.diseases or "",
+        })
+
+    def post(self, request, user_id=None):
+        denied = self._authorize_target(request, user_id)
+        if denied:
+            return denied
+        profile, _ = UserProfile.objects.get_or_create(user=request.user)
+        if 'allergies' in request.data:
+            profile.allergies = request.data.get('allergies')
+        if 'diseases' in request.data:
+            profile.diseases = request.data.get('diseases')
+        profile.save()
+        return Response({'durum': 'basarili', 'mesaj': 'Profil güncellendi.'})
+
 
 class HistoryAPI(APIView):
-    def get(self, request, user_id):
-        history = ScanHistory.objects.filter(user_id=user_id).order_by('-date_scanned')
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, user_id=None):
+        if user_id is not None and user_id != request.user.id:
+            return Response({'durum': 'hata', 'mesaj': 'Bu geçmişe erişim yetkiniz yok.'}, status=403)
+        history = ScanHistory.objects.filter(user=request.user).order_by('-date_scanned')
         data = []
         for h in history:
             data.append({
@@ -91,13 +136,12 @@ class HistoryAPI(APIView):
             })
         return Response({'durum': 'basarili', 'history': data})
 
-import os
-import json
-from django.conf import settings
 
 class PopularProductsAPI(APIView):
+    permission_classes = [AllowAny]
+
     def get(self, request):
-        user_id = request.query_params.get('user_id')
+        user_id = request.user.id if request.user.is_authenticated else request.query_params.get('user_id')
         
         # Yerel Veriseti (Dataset) dosyasını okuma
         dataset_path = os.path.join(settings.BASE_DIR, 'data', 'products_dataset.json')
@@ -285,6 +329,7 @@ def check_safety_and_save(user_id, data):
         print("History save error:", e)
 
 class GoruntuIslemeAPI(APIView):
+    permission_classes = [IsAuthenticated]
     parser_classes = (MultiPartParser, FormParser)
 
     def post(self, request, *args, **kwargs):
@@ -292,34 +337,35 @@ class GoruntuIslemeAPI(APIView):
             return Response({'durum': 'hata', 'mesaj': 'Dosya bulunamadı!'}, status=400)
 
         file_obj = request.data['file']
-        user_id = request.data.get('user_id')
-        
+
         try:
             image_bytes = file_obj.read()
             analiz_sonucu = analyze_image(image_bytes)
-            
+
             if "error" in analiz_sonucu:
                 return Response({'durum': 'hata', 'mesaj': analiz_sonucu["error"]}, status=400)
-            
-            check_safety_and_save(user_id, analiz_sonucu)    
+
+            check_safety_and_save(request.user.id, analiz_sonucu)
             return Response({'durum': 'basarili', 'veri': analiz_sonucu})
         except Exception as e:
             return Response({'durum': 'hata', 'mesaj': str(e)}, status=500)
 
+
 class BarkodAPI(APIView):
+    permission_classes = [IsAuthenticated]
+
     def post(self, request, *args, **kwargs):
         barkod = request.data.get('barcode')
-        user_id = request.data.get('user_id')
-        
+
         if not barkod:
             return Response({'durum': 'hata', 'mesaj': 'Barkod numarası eksik!'}, status=400)
-            
+
         try:
             analiz_sonucu = analyze_barcode(barkod)
             if "error" in analiz_sonucu:
                 return Response({'durum': 'hata', 'mesaj': analiz_sonucu["error"]}, status=404)
-            
-            check_safety_and_save(user_id, analiz_sonucu)    
+
+            check_safety_and_save(request.user.id, analiz_sonucu)
             return Response({'durum': 'basarili', 'veri': analiz_sonucu})
         except Exception as e:
             return Response({'durum': 'hata', 'mesaj': str(e)}, status=500)
