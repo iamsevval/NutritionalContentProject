@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 import '../services/api_service.dart';
 import 'home_screen.dart';
 import 'calendar_screen.dart';
+import 'login_screen.dart';
 import 'result_screen.dart';
 import 'routine_screen.dart';
 import 'profile_screen.dart';
@@ -37,6 +38,21 @@ class _MainNavigationState extends State<MainNavigation> {
     ));
   }
 
+  Future<void> _handleApiError(Object e) async {
+    if (e is ApiException && e.statusCode == 401) {
+      await ApiService.clearSession();
+      if (!mounted) return;
+      _showError("Oturum süreniz doldu, lütfen tekrar giriş yapın.");
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        (route) => false,
+      );
+      return;
+    }
+    _showError(e.toString());
+  }
+
   Future<void> _processImage(ImageSource source) async {
     if (_isLoading) return;
     final XFile? image = await _picker.pickImage(source: source);
@@ -57,7 +73,7 @@ class _MainNavigationState extends State<MainNavigation> {
         _showError(result['mesaj'] ?? "Bilinmeyen bir hata oluştu.");
       }
     } catch (e) {
-      _showError(e.toString());
+      await _handleApiError(e);
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -85,7 +101,7 @@ class _MainNavigationState extends State<MainNavigation> {
           _showError(result['mesaj'] ?? "Bilinmeyen bir hata oluştu.");
         }
       } catch (e) {
-        _showError(e.toString());
+        await _handleApiError(e);
       } finally {
         if (mounted) setState(() => _isLoading = false);
       }

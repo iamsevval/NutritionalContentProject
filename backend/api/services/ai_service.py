@@ -1,14 +1,20 @@
 import os
 import json
-import google.generativeai as genai
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
-if GEMINI_API_KEY:
-    genai.configure(api_key=GEMINI_API_KEY)
 
-def analyze_ingredients_with_ai(text):
+
+def _get_genai():
     if not GEMINI_API_KEY:
         raise ValueError("Gemini API Key eksik. Lütfen export GEMINI_API_KEY='anahtariniz' ile tanımlayın.")
+    import google.generativeai as genai
+
+    genai.configure(api_key=GEMINI_API_KEY)
+    return genai
+
+
+def analyze_ingredients_with_ai(text):
+    genai = _get_genai()
         
     prompt = f"""
     Sen uzman bir gıda mühendisi ve beslenme uzmanısın.
@@ -81,6 +87,7 @@ def get_product_info_from_ai_by_barcode(barcode):
     """
     
     try:
+        genai = _get_genai()
         model = genai.GenerativeModel('gemini-1.5-flash')
         response = model.generate_content(prompt)
         

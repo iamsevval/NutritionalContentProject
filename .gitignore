@@ -21,6 +21,12 @@ __pycache__/
 
 # Gizli bilgiler ve ortam değişkenleri
 .env
+.env.*
+!.env.example
+
+# Yerel veritabanı (repoda tutulmamalı)
+*.sqlite3
+backend/db.sqlite3
 
 # Kod dışı kişisel/taslak dosyalar ve geçici test görselleri
 *di*er dosyalar*/
