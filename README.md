@@ -121,7 +121,7 @@ flutter run
 ## 👥 Proje Ekibi & Katkıda Bulunanlar
 
 - **Şevval Arslan** ([@iamsevval](https://github.com/iamsevval))
-- Ortak Geliştirici Ekip Arkadaşı
+- **Zeynep Ekinci**  ([@ekincizeynep](https://github.com/ekincizeynep))
 
 ---
 
